@@ -224,20 +224,7 @@ def test_from_file_path_short_read_eof(
     ) -> os.stat_result:
         st = orig_stat(self, follow_symlinks=follow_symlinks)
         if self == file_path:
-            return os.stat_result(
-                (
-                    st.st_mode,
-                    st.st_ino,
-                    st.st_dev,
-                    st.st_nlink,
-                    st.st_uid,
-                    st.st_gid,
-                    100,  # st_size reported as 100 instead of 4
-                    st.st_atime,
-                    st.st_mtime,
-                    st.st_ctime,
-                ),
-            )
+            return os.stat_result((*st[:6], 100, *st[7:]))
         return st
 
     monkeypatch.setattr(pathlib.Path, "stat", mock_stat)
