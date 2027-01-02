@@ -284,59 +284,56 @@ def pad_left_words[W: Word](
     return out
 
 
-def concat_words[W: Word](
-    left: Sequence[W],
-    left_size: int,
-    right: Sequence[W],
-    right_size: int,
+def append_words_inplace[W: Word](
+    dst: MutableSequence[W],
+    dst_size: int,
+    src: Sequence[W],
+    src_size: int,
     const: Callable[[int], W],
-) -> list[W]:
+) -> None:
     # pylint: disable=too-many-locals
-    """Concatenates two packed bit vectors into a fresh word list.
+    """Appends ``src`` (``src_size`` bits) onto ``dst`` (``dst_size`` bits) in-place.
 
-    Allocating a new output buffer avoids any aliasing hazard when
-    ``left is right`` (e.g., ``bv += bv``). Precondition: ``right_size > 0``.
+    Only extends ``dst`` and writes words starting at ``dst_size >> WORD_SHIFT``,
+    keeping repeated fixed-size appends amortized O(len(src)) instead of copying
+    the existing prefix. Snapshots ``src`` only when ``dst is src`` (self-aliasing).
+    Preconditions: ``src_size > 0`` and ``len(dst) == words_needed(dst_size)``.
 
     Args:
-        left: Left operand word buffer.
-        left_size: Logical bit length of ``left``.
-        right: Right operand word buffer.
-        right_size: Positive logical bit length of ``right``.
+        dst: Destination packed LSB-first word buffer mutated in-place.
+        dst_size: Logical bit length of ``dst`` before appending.
+        src: Source packed LSB-first word buffer.
+        src_size: Positive logical bit length of ``src``.
         const: Constructor mapping an unsigned 64-bit integer to ``W``.
 
-    Returns:
-        A freshly allocated word list representing ``left || right``.
-
     """
-    total_size = left_size + right_size
+    if dst is src:
+        src = list(src)
+
+    total_size = dst_size + src_size
     out_len = words_needed(total_size)
-    zero = const(0)
-    out = [zero] * out_len
+    start_word = dst_size >> WORD_SHIFT
+    offset = dst_size & WORD_BIT_MASK
+    num_src_words = words_needed(src_size)
 
-    start_word = left_size >> WORD_SHIFT
-    offset = left_size & WORD_BIT_MASK
-    num_left_words = words_needed(left_size)
-    for i in range(num_left_words):
-        out[i] = left[i]
+    if out_len > len(dst):
+        zero = const(0)
+        dst.extend([zero] * (out_len - len(dst)))
 
-    if offset > 0:
-        out[start_word] = out[start_word] & const((1 << offset) - 1)
-
-    num_right_words = words_needed(right_size)
     if offset == 0:
-        for i in range(num_right_words):
-            out[start_word + i] = right[i]
+        for i in range(num_src_words):
+            dst[start_word + i] = src[i]
     else:
+        dst[start_word] = dst[start_word] & const((1 << offset) - 1)
         word_mask = const(WORD_MASK)
         shift_right = WORD_BITS - offset
-        for i in range(num_right_words):
-            w = right[i]
-            out[start_word + i] = out[start_word + i] | ((w << offset) & word_mask)
+        for i in range(num_src_words):
+            w = src[i]
+            dst[start_word + i] = dst[start_word + i] | ((w << offset) & word_mask)
             if start_word + i + 1 < out_len:
-                out[start_word + i + 1] = out[start_word + i + 1] | (w >> shift_right)
+                dst[start_word + i + 1] = dst[start_word + i + 1] | (w >> shift_right)
 
-    mask_last_word(out, total_size, const)
-    return out
+    mask_last_word(dst, total_size, const)
 
 
 def invert_words[W: Word](

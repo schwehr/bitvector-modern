@@ -7,8 +7,8 @@ import z3
 
 from BitVector._kernels import (
     WORD_BITS,
+    append_words_inplace,
     bitwise_binary_words,
-    concat_words,
     extract_slice_words,
     invert_words,
     mask_last_word,
@@ -257,8 +257,8 @@ def verify_pad_left_words() -> None:
             assert_z3_unsat(bad, f"pad_left_words(size={size}, n={n})")
 
 
-def verify_concat_words() -> None:
-    """Proves ``concat_words`` refines bit concatenation including self-aliasing."""
+def verify_append_words_inplace() -> None:
+    """Proves ``append_words_inplace`` refines bit concatenation incl. self-aliasing."""
     pairs = [
         (0, 1),
         (1, 1),
@@ -270,14 +270,15 @@ def verify_concat_words() -> None:
         (128, 128),
     ]
     for left_size, right_size in pairs:
-        left = [Z3BV64.var(f"l{i}") for i in range(words_needed(left_size))]
+        orig_left = [Z3BV64.var(f"l{i}") for i in range(words_needed(left_size))]
+        dst = list(orig_left)
         right = [Z3BV64.var(f"r{i}") for i in range(words_needed(right_size))]
-        out = concat_words(left, left_size, right, right_size, Z3BV64.from_int)
+        append_words_inplace(dst, left_size, right, right_size, Z3BV64.from_int)
         total = left_size + right_size
-        check_r2_length(len(out), total, f"concat({left_size}, {right_size})")
-        left_e = [w.expr for w in left]
+        check_r2_length(len(dst), total, f"append_inplace({left_size}, {right_size})")
+        left_e = [w.expr for w in orig_left]
         right_e = [w.expr for w in right]
-        out_e = [w.expr for w in out]
+        out_e = [w.expr for w in dst]
         bad = [
             z3_get_bit(out_e, i)
             != (
@@ -288,34 +289,38 @@ def verify_concat_words() -> None:
             for i in range(total)
         ]
         bad.append(z3.Not(z3_tail_zero_cond(out_e, total)))
-        assert_z3_unsat(bad, f"concat_words({left_size}, {right_size})")
+        assert_z3_unsat(bad, f"append_words_inplace({left_size}, {right_size})")
 
-    # Explicit self-aliasing proof: concat_words(w, size, w, size)
+    # Explicit self-aliasing proof: append_words_inplace(vec, size, vec, size)
     for size in [1, 3, 63, 64, 70, 128]:
-        vec = [Z3BV64.var(f"a{i}") for i in range(words_needed(size))]
-        out = concat_words(vec, size, vec, size, Z3BV64.from_int)
+        orig = [Z3BV64.var(f"a{i}") for i in range(words_needed(size))]
+        vec = list(orig)
+        append_words_inplace(vec, size, vec, size, Z3BV64.from_int)
         total = size * 2
-        check_r2_length(len(out), total, f"self_concat({size})")
-        vec_e = [w.expr for w in vec]
-        out_e = [w.expr for w in out]
+        check_r2_length(len(vec), total, f"self_append_inplace({size})")
+        orig_e = [w.expr for w in orig]
+        out_e = [w.expr for w in vec]
         bad = [
-            z3_get_bit(out_e, i) != z3_get_bit(vec_e, i if i < size else i - size)
+            z3_get_bit(out_e, i) != z3_get_bit(orig_e, i if i < size else i - size)
             for i in range(total)
         ]
         bad.append(z3.Not(z3_tail_zero_cond(out_e, total)))
-        assert_z3_unsat(bad, f"self_concat_words({size})")
+        assert_z3_unsat(bad, f"self_append_words_inplace({size})")
 
-    # Bitwuzla cross-check on unaligned cross-word concatenation
+    # Bitwuzla cross-check on unaligned cross-word append and self-aliasing
     for left_size, right_size in [(7, 63), (65, 70)]:
         tm = bz.TermManager()
         bz_const = BitwuzlaBV64.make_const(tm)
-        bl = [BitwuzlaBV64.var(tm, f"l{i}") for i in range(words_needed(left_size))]
+        orig_bl = [
+            BitwuzlaBV64.var(tm, f"l{i}") for i in range(words_needed(left_size))
+        ]
+        bdst = list(orig_bl)
         br = [BitwuzlaBV64.var(tm, f"r{i}") for i in range(words_needed(right_size))]
-        bout = concat_words(bl, left_size, br, right_size, bz_const)
+        append_words_inplace(bdst, left_size, br, right_size, bz_const)
         total = left_size + right_size
-        bl_t = [w.term for w in bl]
+        bl_t = [w.term for w in orig_bl]
         br_t = [w.term for w in br]
-        bout_t = [w.term for w in bout]
+        bout_t = [w.term for w in bdst]
         bad_bz = [
             tm.mk_term(
                 bz.Kind.DISTINCT,
@@ -329,7 +334,7 @@ def verify_concat_words() -> None:
             for i in range(total)
         ]
         bad_bz.extend(bz_tail_nonzero_terms(tm, bout_t, total))
-        assert_bz_unsat(tm, bad_bz, f"concat_words({left_size}, {right_size})")
+        assert_bz_unsat(tm, bad_bz, f"append_words_inplace({left_size}, {right_size})")
 
 
 def verify_invert_and_bitwise_words() -> None:
@@ -377,7 +382,10 @@ def main() -> None:
         ("shift_left_words (Z3 + Bitwuzla)", verify_shift_left_words),
         ("shift_right_words (Z3 + Bitwuzla)", verify_shift_right_words),
         ("pad_left_words (Z3)", verify_pad_left_words),
-        ("concat_words + self-alias (Z3 + Bitwuzla)", verify_concat_words),
+        (
+            "append_words_inplace + self-alias (Z3 + Bitwuzla)",
+            verify_append_words_inplace,
+        ),
         ("invert_words + bitwise_binary_words (Z3)", verify_invert_and_bitwise_words),
     ]
     for name, fn in checks:

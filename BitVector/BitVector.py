@@ -22,8 +22,8 @@ from BitVector._kernels import (
     WORD_BITS,
     WORD_MASK,
     WORD_SHIFT,
+    append_words_inplace,
     bitwise_binary_words,
-    concat_words,
     extract_slice_words,
     gf2_divmod_int,
     gf2_mul_int,
@@ -788,11 +788,8 @@ class BitVector:
         if not other._size:
             return self
 
-        self.vector = array.array(
-            ARRAY_TYPE,
-            concat_words(
-                self.vector, self._size, other.vector, other._size, identity_word
-            ),
+        append_words_inplace(
+            self.vector, self._size, other.vector, other._size, identity_word
         )
         self._size += other._size
         return self

@@ -33,9 +33,9 @@ def test_smt_pad_left_words() -> None:
     verify_words.verify_pad_left_words()
 
 
-def test_smt_concat_words() -> None:
-    """Checks concat_words refines concatenation including self-aliasing."""
-    verify_words.verify_concat_words()
+def test_smt_append_words_inplace() -> None:
+    """Checks append_words_inplace refines concatenation including self-aliasing."""
+    verify_words.verify_append_words_inplace()
 
 
 def test_smt_invert_and_bitwise_words() -> None:
