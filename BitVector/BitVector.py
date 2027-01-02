@@ -18,6 +18,10 @@ from typing import Any, BinaryIO, Self
 
 from BitVector._kernels import (
     BIT_REV_8,
+    WORD_BIT_MASK,
+    WORD_BITS,
+    WORD_MASK,
+    WORD_SHIFT,
     bitwise_binary_words,
     concat_words,
     extract_slice_words,
@@ -29,6 +33,7 @@ from BitVector._kernels import (
     pad_left_words,
     shift_left_words,
     shift_right_words,
+    words_needed,
 )
 
 _hexdict = {
@@ -103,7 +108,7 @@ class BitVector:
                     "When size is specified, you cannot give values to any other constructor args",
                 )
             self._size = size
-            eight_byte_ints_needed = (size + 63) // 64
+            eight_byte_ints_needed = words_needed(size)
             self.vector = array.array(ARRAY_TYPE, [0] * eight_byte_ints_needed)
         elif bitlist is not None:
             if size is not None:
@@ -112,13 +117,13 @@ class BitVector:
                 )
             n_bits = len(bitlist)
             self._size = n_bits
-            words_needed = (n_bits + 63) // 64
-            words = [0] * words_needed
+            num_words = words_needed(n_bits)
+            words = [0] * num_words
             for idx, bit in enumerate(bitlist):
                 if bit not in (0, 1):
                     raise ValueError("incorrect value for a bit")
                 if bit:
-                    words[idx >> 6] |= 1 << (idx & 63)
+                    words[idx >> WORD_SHIFT] |= 1 << (idx & WORD_BIT_MASK)
             self.vector = array.array(ARRAY_TYPE, words)
         else:
             raise ValueError("wrong arg(s) for constructor")
@@ -167,15 +172,15 @@ class BitVector:
             bv.vector = array.array(ARRAY_TYPE)
             return bv
 
-        words_needed = (target_size + 63) // 64
-        vec = array.array(ARRAY_TYPE, [0] * words_needed)
+        num_words = words_needed(target_size)
+        vec = array.array(ARRAY_TYPE, [0] * num_words)
 
-        shift = (words_needed * 64) - target_size
+        shift = (num_words * WORD_BITS) - target_size
         aligned_val = val << shift
 
-        for i in range(words_needed):
-            chunk_shift = (words_needed - 1 - i) * 64
-            chunk = (aligned_val >> chunk_shift) & 0xFFFFFFFFFFFFFFFF
+        for i in range(num_words):
+            chunk_shift = (num_words - 1 - i) * WORD_BITS
+            chunk = (aligned_val >> chunk_shift) & WORD_MASK
             vec[i] = (
                 (_BIT_REV_8[chunk & 0xFF] << 56)
                 | (_BIT_REV_8[(chunk >> 8) & 0xFF] << 48)
@@ -327,11 +332,11 @@ class BitVector:
             return cls(size=0)
 
         target_size_bits = bytes_to_read * 8
-        words_needed = (target_size_bits + 63) // 64
+        num_words = words_needed(target_size_bits)
 
         bv = cls(size=0)
         bv._size = target_size_bits
-        vec = array.array(ARRAY_TYPE, [0] * words_needed)
+        vec = array.array(ARRAY_TYPE, [0] * num_words)
 
         block_size_bytes = 65536
         word_idx = 0
@@ -360,8 +365,8 @@ class BitVector:
             if bytes_remaining > 0:
                 actual_bytes = bytes_to_read - bytes_remaining
                 bv._size = actual_bytes * 8
-                words_needed = (bv._size + 63) // 64
-                vec = vec[:words_needed]
+                num_words = words_needed(bv._size)
+                vec = vec[:num_words]
 
             bv.vector = vec
             bv._mask_unused_bits()
@@ -390,7 +395,7 @@ class BitVector:
                 raise ValueError("index range error")
             if pos < 0:
                 pos = self._size + pos
-            return (self.vector[pos // 64] >> (pos & 63)) & 1
+            return (self.vector[pos >> WORD_SHIFT] >> (pos & WORD_BIT_MASK)) & 1
         return self._get_slice(pos)
 
     def _resolve_slice_range(self, pos: slice) -> tuple[int, int]:
@@ -481,12 +486,12 @@ class BitVector:
         if k == 0:
             return self.__class__(size=0)
 
-        num_words = (k + 63) // 64
+        num_words = words_needed(k)
         words = [0] * num_words
         vec = self.vector
         for out_idx, in_idx in enumerate(indices):
-            if (vec[in_idx // 64] >> (in_idx & 63)) & 1:
-                words[out_idx // 64] |= 1 << (out_idx & 63)
+            if (vec[in_idx >> WORD_SHIFT] >> (in_idx & WORD_BIT_MASK)) & 1:
+                words[out_idx >> WORD_SHIFT] |= 1 << (out_idx & WORD_BIT_MASK)
 
         res = object.__new__(self.__class__)
         res._size = k
@@ -982,8 +987,8 @@ class BitVector:
         res = binascii.hexlify(byte_data).decode("ascii")
         if self._size % 8 != 0:
             pos = num_bytes * 8
-            word = self.vector[pos // 64]
-            shift = pos & 63
+            word = self.vector[pos >> WORD_SHIFT]
+            shift = pos & WORD_BIT_MASK
             nibble_bits = (word >> shift) & 0x0F
             val = (
                 (((nibble_bits) & 1) << 3)
@@ -1251,8 +1256,8 @@ class BitVector:
             raise ValueError("index range error")
         if pos < 0:
             pos = self._size + pos
-        block_index = pos // 64
-        shift = pos & 63
+        block_index = pos >> WORD_SHIFT
+        shift = pos & WORD_BIT_MASK
         cv = self.vector[block_index]
         if (cv >> shift) & 1 != item:
             self.vector[block_index] = cv ^ (1 << shift)
@@ -1268,7 +1273,7 @@ class BitVector:
         """
         size = self._size
         for word_idx, word in enumerate(self.vector):
-            bits_in_word = min(64, size - word_idx * 64)
+            bits_in_word = min(WORD_BITS, size - word_idx * WORD_BITS)
             for bit_idx in range(bits_in_word):
                 yield (word >> bit_idx) & 1
 
@@ -1285,11 +1290,11 @@ class BitVector:
         vec = self.vector
         num_blocks = len(vec)
         val = vec[num_blocks - 1]
-        for bit_idx in range((size - 1) & 63, -1, -1):
+        for bit_idx in range((size - 1) & WORD_BIT_MASK, -1, -1):
             yield (val >> bit_idx) & 1
         for b in range(num_blocks - 2, -1, -1):
             val = vec[b]
-            for bit_idx in range(63, -1, -1):
+            for bit_idx in range(WORD_BIT_MASK, -1, -1):
                 yield (val >> bit_idx) & 1
 
     def __str__(self) -> str:
@@ -1341,7 +1346,7 @@ class BitVector:
             if self.vector == other.vector:
                 return True
 
-            rem = self._size & 63
+            rem = self._size & WORD_BIT_MASK
             if rem == 0:
                 return False
 
@@ -1550,9 +1555,9 @@ class BitVector:
             return
 
         total_size = self._size + n
-        words_needed = (total_size + 63) // 64
-        if words_needed > len(self.vector):
-            self.vector.extend([0] * (words_needed - len(self.vector)))
+        num_words = words_needed(total_size)
+        if num_words > len(self.vector):
+            self.vector.extend([0] * (num_words - len(self.vector)))
 
         self._size = total_size
 
@@ -1601,10 +1606,8 @@ class BitVector:
         if val == 0:
             self.vector = array.array(ARRAY_TYPE, [0] * len(self.vector))
         else:
-            word_size = self.vector.itemsize * 8
-            full_word = (1 << word_size) - 1
-            self.vector = array.array(ARRAY_TYPE, [full_word] * len(self.vector))
-            rem = self._size % word_size
+            self.vector = array.array(ARRAY_TYPE, [WORD_MASK] * len(self.vector))
+            rem = self._size & WORD_BIT_MASK
             if rem > 0 and len(self.vector) > 0:
                 self.vector[-1] = (1 << rem) - 1
         return self
@@ -1622,8 +1625,7 @@ class BitVector:
         if not self._size:
             return 0
         count = sum(w.bit_count() for w in self.vector)
-        word_size = self.vector.itemsize * 8
-        remainder = self._size % word_size
+        remainder = self._size & WORD_BIT_MASK
         if remainder:
             count -= (self.vector[-1] >> remainder).bit_count()
         return count
@@ -1668,8 +1670,7 @@ class BitVector:
         if not self._size:
             return 0
         count = sum(w.bit_count() for w in self.vector if w)
-        word_size = self.vector.itemsize * 8
-        remainder = self._size % word_size
+        remainder = self._size & WORD_BIT_MASK
         if remainder:
             count -= (self.vector[-1] >> remainder).bit_count()
         return count
@@ -1752,18 +1753,18 @@ class BitVector:
             raise IndexError("from_index out of range")
         vec = self.vector
         vec_len = len(vec)
-        word_idx = from_index >> 6
-        bit_offset = from_index & 0x3F
+        word_idx = from_index >> WORD_SHIFT
+        bit_offset = from_index & WORD_BIT_MASK
         while word_idx < vec_len:
             word_val = vec[word_idx]
             if word_idx == vec_len - 1:
-                rem = self._size & 0x3F
+                rem = self._size & WORD_BIT_MASK
                 if rem:
                     word_val &= (1 << rem) - 1
             word_val >>= bit_offset
             if word_val:
                 return (
-                    (word_idx << 6)
+                    (word_idx << WORD_SHIFT)
                     + bit_offset
                     + (word_val & -word_val).bit_length()
                     - 1
@@ -1794,13 +1795,13 @@ class BitVector:
         if position < 0:
             position += self._size
 
-        word_idx = position // 64
-        bit_offset = position & 63
+        word_idx = position >> WORD_SHIFT
+        bit_offset = position & WORD_BIT_MASK
         if (self.vector[word_idx] >> bit_offset) & 1 != 1:
             raise ValueError("the arg bit not set")
 
         rank = sum(self.vector[w].bit_count() for w in range(word_idx))
-        if bit_offset == 63:
+        if bit_offset == WORD_BIT_MASK:
             rank += self.vector[word_idx].bit_count()
         else:
             rank += (self.vector[word_idx] & ((1 << (bit_offset + 1)) - 1)).bit_count()
