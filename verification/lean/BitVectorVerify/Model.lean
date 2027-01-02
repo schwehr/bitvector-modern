@@ -39,7 +39,7 @@ def maskLastWord (size : Nat) (words : Array (BitVec 64)) : Array (BitVec 64) :=
 
 theorem tailMask_clears_high_bv (w : BitVec 64) (r : BitVec 6) (hr : r ≠ 0#6) :
     (w &&& ((1#64 <<< r.zeroExtend 64) - 1#64)) >>> r.zeroExtend 64 = 0#64 := by
-  bv_decide
+  bv_check "../lrat/Model_tailMask_clears_high_bv.lrat"
 
 theorem shift_nat_eq_bv (w : BitVec 64) (r : Nat) (hr : r < 64) :
     w >>> r = w >>> (BitVec.ofNat 6 r).zeroExtend 64 := by
@@ -83,7 +83,7 @@ theorem maskLastWord_repInv (size : Nat) (words : Array (BitVec 64))
 
 private theorem tailMask_getLsbD_true_bv (r k : BitVec 6) (hkr : k < r) :
     ((1#64 <<< r.zeroExtend 64) - 1#64).getLsbD k.toNat = true := by
-  bv_decide
+  bv_check "../lrat/Model_tailMask_getLsbD_true_bv.lrat"
 
 theorem getBit_maskLastWord_lt (size : Nat) (words : Array (BitVec 64))
     (hlen : words.size = wordsNeeded size) (i : Nat) (hi : i < size) :

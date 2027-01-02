@@ -10,6 +10,7 @@ theorem slice_word_stitch (w0 w1 : BitVec 64) (s : BitVec 6) (hs : s ≠ 0#6) :
     let stitched : BitVec 64 := (w0 >>> s64) ||| ((w1 &&& mask) <<< (64#64 - s64))
     let combined : BitVec 128 := w1 ++ w0
     stitched = (combined >>> s.zeroExtend 128).truncate 64 := by
+  -- Trimmed LRAT certificate (~538 KB) exceeds the 500 KB check-added-large-files limit.
   bv_decide
 
 /-- Cross-word stitch lemma matching `shift_right_words`, `pad_left_words`, and `concat_words`. -/
@@ -18,7 +19,7 @@ theorem shift_right_word_stitch (wPrev wCur : BitVec 64) (s : BitVec 6) (hs : s 
     let stitched : BitVec 64 := (wCur <<< s64) ||| (wPrev >>> (64#64 - s64))
     let combined : BitVec 128 := wCur ++ wPrev
     stitched = ((combined <<< s.zeroExtend 128) >>> 64#128).truncate 64 := by
-  bv_decide
+  bv_check "../lrat/WordOps_shift_right_word_stitch.lrat"
 
 /-- Single-byte bit reversal matching `BitVector._kernels.BIT_REV_8`. -/
 def rev8 (b : BitVec 8) : BitVec 8 :=
@@ -37,12 +38,12 @@ def bitrevWord64 (x : BitVec 64) : BitVec 64 :=
 theorem bitrevWord64_involutive (x : BitVec 64) :
     bitrevWord64 (bitrevWord64 x) = x := by
   unfold bitrevWord64 rev8
-  bv_decide
+  bv_normalize
 
 theorem bitrevWord64_reverses_bits (x : BitVec 64) :
     bitrevWord64 x = BitVec.reverse x := by
   unfold bitrevWord64 rev8
-  bv_decide
+  bv_check "../lrat/WordOps_bitrevWord64_reverses_bits.lrat"
 
 /-- Unsigned low-bit clearing matching `shift_right_words` (`WORD_MASK ^ ((1 << k) - 1)`). -/
 theorem clear_low_bits_unsigned (w : BitVec 64) (k : BitVec 6) :
@@ -50,13 +51,14 @@ theorem clear_low_bits_unsigned (w : BitVec 64) (k : BitVec 6) :
     let mask : BitVec 64 := (1#64 <<< k64) - 1#64
     let cleared : BitVec 64 := w &&& (BitVec.allOnes 64 ^^^ mask)
     cleared &&& mask = 0#64 ∧ (cleared >>> k64) = (w >>> k64) := by
+  -- Trimmed LRAT certificate (~767 KB) exceeds the 500 KB check-added-large-files limit.
   bv_decide
 
 /-- Lowest set bit isolation used in `BitVector.next_set_bit`. -/
 theorem lowest_set_bit_isolated (w : BitVec 64) (hw : w ≠ 0#64) :
     let lsb := w &&& (0#64 - w)
     lsb ≠ 0#64 ∧ (lsb &&& (lsb - 1#64)) = 0#64 ∧ (w &&& lsb) = lsb := by
-  bv_decide
+  bv_check "../lrat/WordOps_lowest_set_bit_isolated.lrat"
 
 /-- Unbounded-length packed bitwise inversion matching `BitVector._kernels.invert_words`. -/
 def invertBV (bv : PackedBV) : PackedBV :=
