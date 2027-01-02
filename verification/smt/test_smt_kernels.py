@@ -46,3 +46,8 @@ def test_smt_invert_and_bitwise_words() -> None:
 def test_smt_gf2_divmod_identity() -> None:
     """Checks GF(2) division identity and degree bound via Z3 and exhaustive check."""
     verify_gf2.verify_gf2_division_identity()
+
+
+def test_smt_runtime_gf2_correspondence() -> None:
+    """Checks runtime GF(2^8) kernels match SMT reference models on all 2^16 pairs."""
+    verify_gf2.verify_runtime_gf2_correspondence()

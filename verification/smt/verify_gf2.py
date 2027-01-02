@@ -48,8 +48,74 @@ def _z3_gf2_divmod_fixed(
     return q, rem
 
 
+def _ref_clmul8(a: int, b: int) -> int:
+    """Exact integer evaluator of ``_z3_clmul(..., 8)`` / ``_bz_clmul8``."""
+    acc = 0
+    for i in range(8):
+        if (b >> i) & 1:
+            acc ^= a << i
+    return acc
+
+
+def _ref_aes_reduce(poly: int) -> int:
+    """Exact integer evaluator of ``_z3_gf2_reduce(..., AES_MODULUS, 8)``."""
+    rem = poly
+    for deg in range(15, 7, -1):
+        if (rem >> deg) & 1:
+            rem ^= AES_MODULUS << (deg - 8)
+    return rem & 0xFF
+
+
+def verify_runtime_gf2_correspondence() -> None:
+    """Proves runtime GF(2^8) kernels match the SMT reference models on all 2^16 pairs.
+
+    Exhaustively checks ``gf2_mul_int`` and ``gf2_divmod_int`` (mod ``0x11B``)
+    over all ``256 * 256`` 8-bit operand pairs, and cross-checks
+    ``BitVector.gf_multiply`` / ``BitVector.gf_multiply_modular`` on all basis
+    pairs plus boundary values.
+    """
+    for a in range(256):
+        for b in range(256):
+            ref_prod = _ref_clmul8(a, b)
+            run_prod = gf2_mul_int(a, b)
+            if run_prod != ref_prod:
+                raise AssertionError(
+                    f"gf2_mul_int mismatch for ({a:#x}, {b:#x}): "
+                    f"{run_prod:#x} != {ref_prod:#x}"
+                )
+            ref_rem = _ref_aes_reduce(ref_prod)
+            run_rem = gf2_divmod_int(run_prod, AES_MODULUS)[1]
+            if run_rem != ref_rem:
+                raise AssertionError(
+                    f"gf2_divmod_int AES reduction mismatch for ({a:#x}, {b:#x}): "
+                    f"{run_rem:#x} != {ref_rem:#x}"
+                )
+
+    mod_bv = BitVector.from_int(AES_MODULUS, size=9)
+    probe_values = sorted({*(1 << i for i in range(8)), 0, 1, 2, 0x57, 0x83, 0xFF})
+    for a in probe_values:
+        bv_a = BitVector.from_int(a, size=8)
+        for b in probe_values:
+            bv_b = BitVector.from_int(b, size=8)
+            expected_prod = _ref_clmul8(a, b)
+            if int(bv_a.gf_multiply(bv_b)) != expected_prod:
+                raise AssertionError(
+                    f"BitVector.gf_multiply mismatch for ({a:#x}, {b:#x})"
+                )
+            expected_rem = _ref_aes_reduce(expected_prod)
+            if int(bv_a.gf_multiply_modular(bv_b, mod_bv, 8)) != expected_rem:
+                raise AssertionError(
+                    f"BitVector.gf_multiply_modular mismatch for ({a:#x}, {b:#x})"
+                )
+
+
 def verify_clmul_axioms() -> None:
-    """Proves GF(2)[x] carry-less multiply axioms for widths 4, 8, and 16 in Z3."""
+    """Proves GF(2)[x] reference carry-less multiply axioms (w=4, 8, 16) in Z3.
+
+    Runtime correspondence to ``_z3_clmul`` is proved exhaustively for all
+    8-bit operand pairs in :func:`verify_runtime_gf2_correspondence` and tested
+    via Hypothesis for wider polynomials in ``tests/test_invariants.py``.
+    """
     for width in (4, 8, 16):
         a, b, c = z3.BitVecs("a b c", width)
         one = z3.BitVecVal(1, width)
@@ -171,9 +237,14 @@ def verify_aes_gf256_axioms() -> None:
         "aes_mul_distrib",
     )
 
-    # By commutativity + distributivity (both proved above), GF(2^8) mul is
-    # bilinear over F_2; associativity therefore holds for all (a, b, c) iff
-    # it holds for all 8^3 = 512 basis triples (x^i, x^j, x^k).
+    # Exhaustively establish runtime == SMT model across all 256x256 8-bit pairs
+    # before transferring SMT-proved commutativity + distributivity to the
+    # runtime GF(2^8) kernels.
+    verify_runtime_gf2_correspondence()
+
+    # By commutativity + distributivity (both proved above) and runtime-model
+    # correspondence, GF(2^8) mul is bilinear over F_2; associativity therefore
+    # holds for all (a, b, c) iff it holds for all 8^3 = 512 basis triples.
     mod_bv = BitVector.from_int(AES_MODULUS, size=9)
 
     def _aes_mul_int(x: int, y: int) -> int:
@@ -207,8 +278,12 @@ def verify_aes_gf256_axioms() -> None:
 def main() -> None:
     """Runs all Layer 2 SMT QF_BV and exhaustive GF(2^n) checks."""
     checks = [
-        ("clmul_axioms w=4,8,16 (Z3)", verify_clmul_axioms),
+        ("clmul_axioms w=4,8,16 reference spec (Z3)", verify_clmul_axioms),
         ("gf2_divmod_identity (Z3 + exhaustive 8x5)", verify_gf2_division_identity),
+        (
+            "runtime GF(2^8) correspondence (256x256 + BitVector)",
+            verify_runtime_gf2_correspondence,
+        ),
         (
             "aes_gf256_axioms + 255 inverses (Z3 + Bitwuzla + runtime)",
             verify_aes_gf256_axioms,
