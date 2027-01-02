@@ -1,0 +1,70 @@
+name: Formal Verification
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "BitVector/**"
+      - "verification/**"
+      - "tests/test_invariants.py"
+      - "tests/test_concolic.py"
+      - "pyproject.toml"
+      - ".github/workflows/verify.yml"
+  pull_request:
+    branches: [main]
+    paths:
+      - "BitVector/**"
+      - "verification/**"
+      - "tests/test_invariants.py"
+      - "tests/test_concolic.py"
+      - "pyproject.toml"
+      - ".github/workflows/verify.yml"
+  workflow_dispatch:
+  schedule:
+    - cron: "0 3 * * 0"
+
+permissions:
+  contents: read
+
+jobs:
+  smt-and-concolic:
+    name: "SMT QF_BV + Concolic (Python 3.14)"
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          enable-cache: true
+          python-version: "3.14"
+
+      - name: Install verification dependencies
+        run: uv sync --group verify
+
+      - name: Run SMT QF_BV word-kernel proofs
+        run: uv run --group verify python -m verification.smt.verify_words
+
+      - name: Run SMT QF_BV and exhaustive GF(2^n) proofs
+        run: uv run --group verify python -m verification.smt.verify_gf2
+
+      - name: Run stateful invariant and CrossHair concolic tests
+        run: uv run --group verify pytest --no-cov tests/test_invariants.py tests/test_concolic.py
+
+  lean4:
+    name: "Lean 4 Proofs"
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Build Lean 4 verification project
+        uses: leanprover/lean-action@841eaf6e2f0625d0822542fb7d8c2ebde453927c # v1.8.0
+        with:
+          lake-package-directory: verification/lean
+          use-github-cache: true

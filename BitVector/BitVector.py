@@ -9,13 +9,27 @@ import array
 import binascii
 import copy
 import itertools
-import operator
 import os
 import pathlib
 import secrets
 import sys
 from collections.abc import Iterator, Sequence
 from typing import Any, BinaryIO, Self
+
+from BitVector._kernels import (
+    BIT_REV_8,
+    bitwise_binary_words,
+    concat_words,
+    extract_slice_words,
+    gf2_divmod_int,
+    gf2_mul_int,
+    identity_word,
+    invert_words,
+    mask_last_word,
+    pad_left_words,
+    shift_left_words,
+    shift_right_words,
+)
 
 _hexdict = {
     "0": "0000",
@@ -43,7 +57,7 @@ _hexdict = {
 ARRAY_TYPE = "Q"
 
 # Lookup table for 8-bit bit-reversal used in word/byte integer conversion.
-_BIT_REV_8 = bytes(sum(((b >> i) & 1) << (7 - i) for i in range(8)) for b in range(256))
+_BIT_REV_8 = BIT_REV_8
 
 
 class BitVector:
@@ -490,33 +504,12 @@ class BitVector:
             A new BitVector containing the sliced bit words.
 
         """
-        slice_len = stop - start
-        w_start = start // 64
-        shift = start & 63
-        num_words = (slice_len + 63) // 64
-
         res = object.__new__(self.__class__)
-        res._size = slice_len
-
-        if shift == 0:
-            res.vector = self.vector[w_start : w_start + num_words]
-        else:
-            vec = self.vector
-            n_vec = len(vec)
-            mask_shift = (1 << shift) - 1
-            inv_shift = 64 - shift
-            words = [
-                (vec[w_start + i] >> shift)
-                | (
-                    ((vec[w_start + i + 1] & mask_shift) << inv_shift)
-                    if w_start + i + 1 < n_vec
-                    else 0
-                )
-                for i in range(num_words)
-            ]
-            res.vector = array.array(ARRAY_TYPE, words)
-
-        res._mask_unused_bits()
+        res._size = stop - start
+        res.vector = array.array(
+            ARRAY_TYPE,
+            extract_slice_words(self.vector, start, stop, identity_word),
+        )
         return res
 
     def __xor__(self, other: BitVector) -> Self:
@@ -544,11 +537,12 @@ class BitVector:
             bv2 = other
         res = object.__new__(self.__class__)
         res._size = bv1._size
-        res.vector = type(self.vector)(
+        res.vector = array.array(
             ARRAY_TYPE,
-            map(operator.xor, bv1.vector, bv2.vector, strict=False),
+            bitwise_binary_words(
+                bv1.vector, bv2.vector, bv1._size, "xor", identity_word
+            ),
         )
-        res._mask_unused_bits()
         return res
 
     def __and__(self, other: BitVector) -> Self:
@@ -576,11 +570,12 @@ class BitVector:
             bv2 = other
         res = object.__new__(self.__class__)
         res._size = bv1._size
-        res.vector = type(self.vector)(
+        res.vector = array.array(
             ARRAY_TYPE,
-            map(operator.and_, bv1.vector, bv2.vector, strict=False),
+            bitwise_binary_words(
+                bv1.vector, bv2.vector, bv1._size, "and", identity_word
+            ),
         )
-        res._mask_unused_bits()
         return res
 
     def __or__(self, other: BitVector) -> Self:
@@ -608,11 +603,12 @@ class BitVector:
             bv2 = other
         res = object.__new__(self.__class__)
         res._size = bv1._size
-        res.vector = type(self.vector)(
+        res.vector = array.array(
             ARRAY_TYPE,
-            map(operator.or_, bv1.vector, bv2.vector, strict=False),
+            bitwise_binary_words(
+                bv1.vector, bv2.vector, bv1._size, "or", identity_word
+            ),
         )
-        res._mask_unused_bits()
         return res
 
     def __ixor__(self, other: BitVector) -> Self:
@@ -643,9 +639,12 @@ class BitVector:
             bv2 = other._resize_pad_from_left(self._size - other._size)
         else:
             bv2 = other
-        lpb = map(operator.__xor__, self.vector, bv2.vector, strict=False)
-        self.vector = array.array(ARRAY_TYPE, lpb)
-        self._mask_unused_bits()
+        self.vector = array.array(
+            ARRAY_TYPE,
+            bitwise_binary_words(
+                self.vector, bv2.vector, self._size, "xor", identity_word
+            ),
+        )
         return self
 
     def __iand__(self, other: BitVector) -> Self:
@@ -676,9 +675,12 @@ class BitVector:
             bv2 = other._resize_pad_from_left(self._size - other._size)
         else:
             bv2 = other
-        lpb = map(operator.__and__, self.vector, bv2.vector, strict=False)
-        self.vector = array.array(ARRAY_TYPE, lpb)
-        self._mask_unused_bits()
+        self.vector = array.array(
+            ARRAY_TYPE,
+            bitwise_binary_words(
+                self.vector, bv2.vector, self._size, "and", identity_word
+            ),
+        )
         return self
 
     def __ior__(self, other: BitVector) -> Self:
@@ -709,9 +711,12 @@ class BitVector:
             bv2 = other._resize_pad_from_left(self._size - other._size)
         else:
             bv2 = other
-        lpb = map(operator.__or__, self.vector, bv2.vector, strict=False)
-        self.vector = array.array(ARRAY_TYPE, lpb)
-        self._mask_unused_bits()
+        self.vector = array.array(
+            ARRAY_TYPE,
+            bitwise_binary_words(
+                self.vector, bv2.vector, self._size, "or", identity_word
+            ),
+        )
         return self
 
     def __invert__(self) -> Self:
@@ -722,13 +727,12 @@ class BitVector:
             each 1 bit is replaced by 0.
 
         """
-        res = self.__class__(size=self._size)
-        mask = (1 << (self.vector.itemsize * 8)) - 1
+        res = object.__new__(self.__class__)
+        res._size = self._size
         res.vector = array.array(
             ARRAY_TYPE,
-            map(operator.xor, self.vector, itertools.repeat(mask)),
+            invert_words(self.vector, self._size, identity_word),
         )
-        res._mask_unused_bits()
         return res
 
     def __add__(self, other: BitVector) -> Self:
@@ -779,41 +783,13 @@ class BitVector:
         if not other._size:
             return self
 
-        total_size = self._size + other._size
-        start_word = self._size // 64
-        offset = self._size % 64
-
-        words_needed = (total_size + 63) // 64
-        if words_needed > len(self.vector):
-            self.vector.extend([0] * (words_needed - len(self.vector)))
-
-        # Clean trailing unused bits in the current last word of self
-        if offset > 0:
-            self.vector[start_word] &= (1 << offset) - 1
-
-        num_other_words = (other._size + 63) // 64
-
-        if offset == 0:
-            for i in range(num_other_words):
-                self.vector[start_word + i] = other.vector[i]
-        else:
-            # Zero out remaining words in self to allow safe bitwise OR
-            for idx in range(start_word + 1, words_needed):
-                self.vector[idx] = 0
-
-            shift_right = 64 - offset
-            for i in range(num_other_words):
-                w = other.vector[i]
-                self.vector[start_word + i] |= (w << offset) & 0xFFFFFFFFFFFFFFFF
-                high_part = w >> shift_right
-                if high_part and (start_word + i + 1 < words_needed):
-                    self.vector[start_word + i + 1] |= high_part
-
-        last_word_bits = total_size % 64
-        if last_word_bits != 0:
-            self.vector[words_needed - 1] &= (1 << last_word_bits) - 1
-
-        self._size = total_size
+        self.vector = array.array(
+            ARRAY_TYPE,
+            concat_words(
+                self.vector, self._size, other.vector, other._size, identity_word
+            ),
+        )
+        self._size += other._size
         return self
 
     def __len__(self) -> int:
@@ -1118,64 +1094,11 @@ class BitVector:
 
     def shift_left_by_one(self) -> None:
         """Performs a one-bit in-place logical left shift (zero-filling right)."""
-        size = len(self.vector)
-        left_most_bits = list(
-            map(operator.__and__, self.vector, [1] * size, strict=False)
-        )
-        left_most_bits.append(left_most_bits[0])
-        del left_most_bits[0]
-        self.vector = array.array(
-            ARRAY_TYPE,
-            map(operator.__rshift__, self.vector, [1] * size, strict=False),
-        )
-        self.vector = array.array(
-            ARRAY_TYPE,
-            map(
-                operator.__or__,
-                self.vector,
-                list(
-                    map(operator.__lshift__, left_most_bits, [63] * size, strict=False)
-                ),
-                strict=False,
-            ),
-        )
-        self[self._size - 1] = 0
+        self.shift_left(1)
 
     def shift_right_by_one(self) -> None:
         """Performs a one-bit in-place logical right shift (zero-filling left)."""
-        size = len(self.vector)
-        right_most_bits = list(
-            map(
-                operator.__and__, self.vector, [0x8000000000000000] * size, strict=False
-            ),
-        )
-        self.vector = array.array(
-            ARRAY_TYPE,
-            map(
-                operator.__and__,
-                self.vector,
-                [~0x8000000000000000] * size,
-                strict=False,
-            ),
-        )
-        right_most_bits.insert(0, 0)
-        right_most_bits.pop()
-        self.vector = array.array(
-            ARRAY_TYPE,
-            map(operator.__lshift__, self.vector, [1] * size, strict=False),
-        )
-        self.vector = array.array(
-            ARRAY_TYPE,
-            map(
-                operator.__or__,
-                self.vector,
-                list(
-                    map(operator.__rshift__, right_most_bits, [63] * size, strict=False)
-                ),
-                strict=False,
-            ),
-        )
-        self[0] = 0
+        self.shift_right(1)
 
     def shift_left(self, n: int) -> Self:
         """Shifts the vector left by n bits in-place, filling right with zeros.
@@ -1190,33 +1113,10 @@ class BitVector:
         if n <= 0:
             return self
 
-        word_shift = n // 64
-        bit_shift = n % 64
-
-        vec = self.vector
-        new_vec = array.array(ARRAY_TYPE, [0] * len(vec))
-
-        if bit_shift == 0:
-            for i in range(len(vec) - word_shift):
-                new_vec[i] = vec[i + word_shift]
-        else:
-            for i in range(len(vec) - word_shift):
-                val = vec[i + word_shift] >> bit_shift
-                if i + word_shift + 1 < len(vec):
-                    val |= (vec[i + word_shift + 1] & ((1 << bit_shift) - 1)) << (
-                        64 - bit_shift
-                    )
-                new_vec[i] = val
-
-        clear_from = max(0, self._size - n)
-        clear_word = clear_from // 64
-        clear_bit = clear_from % 64
-        if clear_word < len(new_vec):
-            new_vec[clear_word] &= (1 << clear_bit) - 1
-            for i in range(clear_word + 1, len(new_vec)):
-                new_vec[i] = 0
-
-        self.vector = new_vec
+        self.vector = array.array(
+            ARRAY_TYPE,
+            shift_left_words(self.vector, self._size, n, identity_word),
+        )
         return self
 
     def shift_right(self, n: int) -> Self:
@@ -1232,39 +1132,10 @@ class BitVector:
         if n <= 0:
             return self
 
-        word_shift = n // 64
-        bit_shift = n % 64
-
-        vec = self.vector
-        new_vec = array.array(ARRAY_TYPE, [0] * len(vec))
-
-        if bit_shift == 0:
-            for i in range(word_shift, len(vec)):
-                new_vec[i] = vec[i - word_shift]
-        else:
-            for i in range(word_shift, len(vec)):
-                val = (vec[i - word_shift] << bit_shift) & 0xFFFFFFFFFFFFFFFF
-                if i - word_shift - 1 >= 0:
-                    val |= vec[i - word_shift - 1] >> (64 - bit_shift)
-                new_vec[i] = val
-
-        clear_until = min(self._size, n)
-        clear_word = clear_until // 64
-        clear_bit = clear_until % 64
-
-        for i in range(clear_word):
-            new_vec[i] = 0
-        if clear_word < len(new_vec):
-            new_vec[clear_word] &= ~((1 << clear_bit) - 1)
-
-        last_word = self._size // 64
-        last_bit = self._size % 64
-        if last_bit > 0 and last_word < len(new_vec):
-            new_vec[last_word] &= (1 << last_bit) - 1
-            for i in range(last_word + 1, len(new_vec)):
-                new_vec[i] = 0
-
-        self.vector = new_vec
+        self.vector = array.array(
+            ARRAY_TYPE,
+            shift_right_words(self.vector, self._size, n, identity_word),
+        )
         return self
 
     def _set_slice(self, pos: slice, item: object) -> None:
@@ -1599,6 +1470,19 @@ class BitVector:
             f"'>=' not supported between instances of 'BitVector' and '{type(other).__name__}'",
         )
 
+    def __copy__(self) -> Self:
+        """Creates a shallow copy with an independent storage array.
+
+        Returns:
+            A new BitVector instance identical to this vector without aliasing
+            its backing ``array.array``.
+
+        """
+        new_bv = object.__new__(self.__class__)
+        new_bv._size = self._size
+        new_bv.vector = array.array(ARRAY_TYPE, self.vector)
+        return new_bv
+
     def __deepcopy__(self, memo: dict[int, Any] | None = None) -> Self:
         """Creates a deep copy of the bit vector for the copy module.
 
@@ -1623,11 +1507,7 @@ class BitVector:
 
     def _mask_unused_bits(self) -> None:
         """Masks out unused trailing bits in the last word of the vector."""
-        if not self.vector:
-            return
-        rem = self._size & 63
-        if rem != 0:
-            self.vector[-1] &= (1 << rem) - 1
+        mask_last_word(self.vector, self._size, identity_word)
 
     def _resize_pad_from_left(self, n: int) -> Self:
         """Resizes the bit vector by padding with n zeros from the left.
@@ -1653,39 +1533,11 @@ class BitVector:
         if n <= 0:
             return
 
-        s1 = self._size
-        if s1 == 0:
-            self._size = n
-            words_needed = (n + 63) // 64
-            self.vector = array.array(ARRAY_TYPE, [0] * words_needed)
-            return
-
-        total_size = s1 + n
-        words_needed = (total_size + 63) // 64
-        word_shift = n // 64
-        bit_shift = n % 64
-
-        num_old_words = (s1 + 63) // 64
-        new_vec = array.array(ARRAY_TYPE, [0] * words_needed)
-
-        if bit_shift == 0:
-            for i in range(num_old_words):
-                new_vec[i + word_shift] = self.vector[i]
-        else:
-            shift_right = 64 - bit_shift
-            for i in range(num_old_words):
-                w = self.vector[i]
-                new_vec[i + word_shift] |= (w << bit_shift) & 0xFFFFFFFFFFFFFFFF
-                high_part = w >> shift_right
-                if high_part and (i + word_shift + 1 < words_needed):
-                    new_vec[i + word_shift + 1] |= high_part
-
-        last_word_bits = total_size % 64
-        if last_word_bits != 0:
-            new_vec[words_needed - 1] &= (1 << last_word_bits) - 1
-
-        self.vector = new_vec
-        self._size = total_size
+        self.vector = array.array(
+            ARRAY_TYPE,
+            pad_left_words(self.vector, self._size, n, identity_word),
+        )
+        self._size += n
 
     def pad_from_right(self, n: int) -> None:
         """Pads the bit vector with n zeros from the right in-place.
@@ -2049,18 +1901,8 @@ class BitVector:
             A new BitVector containing the GF(2) product of the two polynomials.
 
         """
-        a = copy.deepcopy(self)
-        b_copy = copy.deepcopy(b)
-        result = self.__class__(size=len(a) + len(b_copy))
-        a.pad_from_left(len(result) - len(a))
-        b_copy.pad_from_left(len(result) - len(b_copy))
-        for i, bit in enumerate(b_copy):
-            if bit == 1:
-                power = len(b_copy) - i - 1
-                a_copy = copy.deepcopy(a)
-                a_copy.shift_left(power)
-                result ^= a_copy
-        return result
+        product = gf2_mul_int(int(self), int(b))
+        return self.__class__.from_int(product, size=len(self) + len(b))
 
     def gf_divide_by_modulus(self, mod: BitVector, n: int) -> tuple[Self, Self]:
         """Divides this polynomial by a modulus polynomial in GF(2^n).
@@ -2074,34 +1916,14 @@ class BitVector:
 
         Raises:
             ValueError: If the modulus polynomial is too long for GF(2^n).
+            ZeroDivisionError: If the modulus polynomial is zero.
 
         """
-        num = self
         if len(mod) > n + 1:
             raise ValueError("Modulus bit pattern too long")
-        quotient = self.__class__.from_int(0, size=len(num))
-        remainder = copy.deepcopy(num)
-        i = 0
-        while 1:
-            i = i + 1
-            if i == len(num):
-                break
-            mod_highest_power = len(mod) - mod.next_set_bit(0) - 1
-            if remainder.next_set_bit(0) == -1:
-                remainder_highest_power = 0
-            else:
-                remainder_highest_power = len(remainder) - remainder.next_set_bit(0) - 1
-            if (remainder_highest_power < mod_highest_power) or int(remainder) == 0:
-                break
-
-            exponent_shift = remainder_highest_power - mod_highest_power
-            quotient[len(quotient) - exponent_shift - 1] = 1
-            quotient_mod_product = copy.deepcopy(mod)
-            quotient_mod_product.pad_from_left(len(remainder) - len(mod))
-            quotient_mod_product.shift_left(exponent_shift)
-            remainder = remainder ^ quotient_mod_product
-        if len(remainder) > n:
-            remainder = remainder[len(remainder) - n :]
+        q_int, r_int = gf2_divmod_int(int(self), int(mod))
+        quotient = self.__class__.from_int(q_int, size=len(self))
+        remainder = self.__class__.from_int(r_int, size=min(len(self), n))
         return quotient, remainder
 
     def gf_multiply_modular(self, b: BitVector | Any, mod: BitVector, n: int) -> Self:

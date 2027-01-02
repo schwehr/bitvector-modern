@@ -45,7 +45,7 @@ Fix P0 bugs on the *current* API so a safe release exists before any renames.
 
 ### Copy semantics
 
-- [ ] P1-5 Add `__copy__` that duplicates the storage; add tests that
+- [x] P1-5 Add `__copy__` that duplicates the storage; add tests that
   `copy.copy`, `copy.deepcopy`, `bv[:]`, and `pickle` round-trips never alias
   the array. [B3]
 
@@ -75,16 +75,16 @@ Fix P0 bugs on the *current* API so a safe release exists before any renames.
   it). [B12]
 - [ ] P1-15 `min_canonical`: define behaviour on the empty vector (return empty)
   and test it. [B13]
-- [ ] P1-16 `shift_left_by_one`/`shift_right_by_one`: route through
+- [x] P1-16 `shift_left_by_one`/`shift_right_by_one`: route through
   `shift_left(1)`/`shift_right(1)` so the padding invariant holds and the empty
   case works (full removal happens in Phase 2). [B11]
 
 ### Invariant enforcement
 
-- [ ] P1-17 Add `tests/test_invariants.py`: a hypothesis test that applies a
+- [x] P1-17 Add `tests/test_invariants.py`: a hypothesis test that applies a
   random sequence of public mutators and asserts (a) padding bits are zero, (b)
   `len(vector) == ceil(size/64)`, (c) `int(bv) == int(str(bv) or "0", 2)`. [I7]
-- [ ] P1-18 Fix `test_reverse_involution` so it actually tests something. [B19]
+- [x] P1-18 Fix `test_reverse_involution` so it actually tests something. [B19]
 
 ### Protocol
 
