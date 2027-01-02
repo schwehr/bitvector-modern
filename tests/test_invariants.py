@@ -354,6 +354,32 @@ def test_bitwise_binary_words_requires_equal_length(
         bitwise_binary_words([1, 2], [1], 64, op, identity_word)
 
 
+@pytest.mark.parametrize(
+    ("shift", "width"),
+    [
+        (1, 64),
+        (7, 64),
+        (31, 64),
+        (63, 64),
+        (1, 128),
+        (7, 128),
+        (31, 128),
+        (63, 128),
+    ],
+)
+def test_extract_slice_no_word_overflow(shift: int, width: int) -> None:
+    """Regression test: shifted word-aligned slices must not leak high bits.
+
+    Catches unmasked ``<< (64 - shift)`` overflows under Python's arbitrary-
+    precision ``int`` semantics when ``mask_last_word`` is a no-op (e.g.,
+    ``BitVector.from_bitstring("0" * 65 + "1")[1:65]``).
+    """
+    bits = ("0" * (shift + width)) + "1"
+    bv = BitVector.from_bitstring(bits)
+    sliced = bv[shift : shift + width]
+    assert_invariants(sliced, "0" * width)
+
+
 @given(
     dividend_bits=st.text(alphabet="01", min_size=1, max_size=24),
     divisor_int=st.integers(min_value=1, max_value=511),

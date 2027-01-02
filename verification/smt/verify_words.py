@@ -240,7 +240,7 @@ def verify_shift_right_words() -> None:
 def verify_pad_left_words() -> None:
     """Proves ``pad_left_words`` prepends ``n`` zeros and preserves bits and R2/R3."""
     zero = z3.BitVecVal(0, 1)
-    for size in [0, 1, 63, 64, 65, 128]:
+    for size in [0, 1, 63, 64, 65, 128, 192]:
         n_words = words_needed(size)
         for n in [1, 7, 63, 64, 65, 128]:
             src = [Z3BV64.var(f"p{i}") for i in range(n_words)]

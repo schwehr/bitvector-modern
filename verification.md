@@ -753,6 +753,12 @@ ______________________________________________________________________
   explicitly rewriting to `_WORD_MASK ^ x` (see `shift_right` L1258).
 - **Do not ignore `array` aliasing:** Always include self-operand rules
   (`bv += bv`, `bv &= bv`, `bv[:] = bv`) in `RuleBasedStateMachine`.
+- **Fixed-width `BV64` left-shift truncation vs. Python `int`:** Symbolic `BV64`
+  wrappers silently truncate `<<` to 64 bits, whereas Python `int` does not.
+  When `mask_last_word` is a no-op (e.g., 64-bit-aligned slice lengths), extra
+  bits can raise `OverflowError` when stored into `array('Q')` (see
+  `BitVector.from_bitstring("0" * 65 + "1")[1:65]`). Pair SMT proofs with
+  runtime word-aligned boundary regression tests.
 - **Do not rely on `CrossHair` for `QF_BV` or `array.tobytes()`:** Use it for
   path exploration on pure validation/index logic, and use Z3/Bitwuzla directly
   for bit-level word algebra.
@@ -798,22 +804,27 @@ and `verification/smt/test_smt_kernels.py` (`pyproject.toml` `[tool.mutmut]`):
 
 | Metric                                                       | Count / Value |
 | ------------------------------------------------------------ | ------------: |
-| Total mutants                                                |           400 |
-| Killed                                                       |           390 |
+| Total mutants                                                |           399 |
+| Killed                                                       |           389 |
 | Survived (equivalent)                                        |             4 |
 | Timeout (infinite loops in `gf2_mul_int` / `gf2_divmod_int`) |             6 |
 | Non-timeout mutation score (`killed / (killed + survived)`)  |    **98.98%** |
 | CI gate threshold (`verification/check_mutmut_score.py`)     |    **98.50%** |
 
-All 11 non-equivalent survivors from the initial run (9 `strict=True` checks in
-`bitwise_binary_words` and 2 error-message checks in `gf2_divmod_int`) were
-killed by targeted assertions in `tests/test_invariants.py`. The 4 remaining
+All non-equivalent survivors were killed by targeted tests: 9 `strict=True`
+checks in `bitwise_binary_words`, 2 error-message checks in `gf2_divmod_int`,
+`x_extract_slice_words__mutmut_19` (real `OverflowError` on
+`BitVector.from_bitstring("0" * 65 + "1")[1:65]`, caught by
+`test_extract_slice_no_word_overflow`), and `x_pad_left_words__mutmut_47`
+(caught by adding `size=192` to `verify_pad_left_words`). The 4 remaining
 survivors are mathematically equivalent under Python semantics:
 
-- `x_extract_slice_words__mutmut_19`: `(2 << shift) - 1` matches
-  `(1 << shift) - 1` after `<< (64 - shift)` under 64-bit truncation.
 - `x_shift_right_words__mutmut_31` / `__mutmut_32`: negative wraparound read of
   `words[-1]` is masked out by the subsequent `clear_word` mask for
   `0 < n < size`.
-- `x_concat_words__mutmut_18`: clearing `out[start_word]` with `(1 << 0) - 1`
-  when `offset == 0` is immediately overwritten by `out[start_word] = right[0]`.
+- `x_append_words_inplace__mutmut_1`: flipping `if dst is src` to
+  `if dst is not src` snapshots non-aliasing inputs unnecessarily; the
+  self-aliasing path still computes the right bits because overwritten tail bits
+  land past `total_size` and are masked off by `mask_last_word`.
+- `x_append_words_inplace__mutmut_14`: extending `dst` with `[zero] * 0` when
+  `out_len == len(dst)` is a no-op.
