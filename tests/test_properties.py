@@ -121,9 +121,9 @@ def test_reverse_involution(bits: str) -> None:
 
     """
     bv = BitVector.from_bitstring(bits)
-    bv.reverse()
-    bv.reverse()
-    assert str(bv) == bits
+    double_rev = bv.reverse().reverse()
+    assert str(double_rev) == bits
+    assert double_rev == bv
 
 
 @given(st.text(alphabet="01", min_size=1, max_size=64))

@@ -1,0 +1,6 @@
+name = "bitvector_verify"
+version = "0.1.0"
+defaultTargets = ["BitVectorVerify"]
+
+[[lean_lib]]
+name = "BitVectorVerify"

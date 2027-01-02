@@ -32,11 +32,13 @@ repos:
     rev: v1.5.0
     hooks:
       - id: ty
+        exclude: ^verification/
 
   - repo: https://github.com/pre-commit/mirrors-mypy
     rev: v2.4.1
     hooks:
       - id: mypy
+        exclude: ^verification/
         additional_dependencies:
           - pytest
           - pytest-benchmark
@@ -46,7 +48,9 @@ repos:
     hooks:
       - id: pyrefly-check
         pass_filenames: false
+        exclude: ^verification/
         additional_dependencies:
+          - hypothesis
           - pytest
           - pytest-benchmark
 
@@ -54,7 +58,9 @@ repos:
     rev: v1.1.414
     hooks:
       - id: pyright
+        exclude: ^verification/
         additional_dependencies:
+          - hypothesis
           - pytest
           - pytest-benchmark
 
@@ -62,6 +68,7 @@ repos:
     rev: v4.2.1
     hooks:
       - id: pylint
+        exclude: ^verification/
         additional_dependencies:
           - hypothesis
           - pylint-pytest
@@ -86,7 +93,7 @@ repos:
     rev: 1.9.4
     hooks:
       - id: bandit
-        exclude: ^tests/
+        exclude: ^(tests|verification)/
 
   - repo: https://github.com/semgrep/pre-commit
     rev: v1.190.0

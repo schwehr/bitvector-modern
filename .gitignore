@@ -27,3 +27,10 @@ testinput*.txt
 coverage.xml
 htmlcov/
 site/
+
+# Lean 4 build cache
+verification/lean/.lake/
+
+# Mutation testing
+mutants/
+.mutmut-cache

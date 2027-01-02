@@ -170,6 +170,19 @@ def test_bench_iadd(benchmark, sample_bv1, sample_bv2) -> None:
     benchmark.pedantic(target, setup=setup, rounds=100)
 
 
+def test_bench_iadd_repeated_small(benchmark) -> None:
+    """Benchmarks repeated small in-place appends to catch O(n^2) regressions."""
+    chunk = BitVector.from_bitstring("10110010")
+
+    def _run() -> int:
+        bv = BitVector(size=0)
+        for _ in range(256):
+            bv += chunk
+        return len(bv)
+
+    assert benchmark(_run) == 256 * len(chunk)
+
+
 # --- Shifting and Permutation Benchmarks ---
 
 
