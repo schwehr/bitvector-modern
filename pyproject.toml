@@ -157,6 +157,21 @@ exclude = ["^verification/"]
 [tool.ty.src]
 exclude = ["verification"]
 
+[tool.mutmut]
+source_paths = ["BitVector"]
+only_mutate = ["BitVector/_kernels.py"]
+also_copy = ["verification/"]
+pytest_add_cli_args = ["--no-cov", "--benchmark-skip"]
+pytest_add_cli_args_test_selection = [
+    "tests/test_boolean_logic.py",
+    "tests/test_circular_shifts.py",
+    "tests/test_dunder.py",
+    "tests/test_get_set.py",
+    "tests/test_invariants.py",
+    "tests/test_operations.py",
+    "verification/smt/test_smt_kernels.py",
+]
+
 [tool.pyright]
 include = ["BitVector"]
 

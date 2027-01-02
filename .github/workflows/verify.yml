@@ -54,6 +54,32 @@ jobs:
       - name: Run stateful invariant and CrossHair concolic tests
         run: uv run --group verify pytest --no-cov tests/test_invariants.py tests/test_concolic.py
 
+  mutation:
+    name: "Mutation Testing (BitVector/_kernels.py)"
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          enable-cache: true
+          python-version: "3.14"
+
+      - name: Install verification dependencies
+        run: uv sync --group verify
+
+      - name: Run mutmut against BitVector/_kernels.py
+        run: uv run --group verify mutmut run
+
+      - name: Enforce mutation score threshold
+        run: |
+          uv run --group verify mutmut export-cicd-stats
+          uv run --group verify python verification/check_mutmut_score.py --min-score 0.985
+
   lean4:
     name: "Lean 4 Proofs"
     runs-on: ubuntu-latest

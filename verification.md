@@ -788,3 +788,32 @@ ______________________________________________________________________
    `4.37.1`, create `Model.lean` and `WordOps.lean` with one end-to-end
    `bv_decide` lemma cached as an `.lrat` certificate, ready to gate Phase 5
    rewrites.
+
+______________________________________________________________________
+
+## 8. Baseline `mutmut` Results (`BitVector/_kernels.py`)
+
+Measured with `mutmut 3.10.0` against unit tests, `tests/test_invariants.py`,
+and `verification/smt/test_smt_kernels.py` (`pyproject.toml` `[tool.mutmut]`):
+
+| Metric                                                       | Count / Value |
+| ------------------------------------------------------------ | ------------: |
+| Total mutants                                                |           400 |
+| Killed                                                       |           390 |
+| Survived (equivalent)                                        |             4 |
+| Timeout (infinite loops in `gf2_mul_int` / `gf2_divmod_int`) |             6 |
+| Non-timeout mutation score (`killed / (killed + survived)`)  |    **98.98%** |
+| CI gate threshold (`verification/check_mutmut_score.py`)     |    **98.50%** |
+
+All 11 non-equivalent survivors from the initial run (9 `strict=True` checks in
+`bitwise_binary_words` and 2 error-message checks in `gf2_divmod_int`) were
+killed by targeted assertions in `tests/test_invariants.py`. The 4 remaining
+survivors are mathematically equivalent under Python semantics:
+
+- `x_extract_slice_words__mutmut_19`: `(2 << shift) - 1` matches
+  `(1 << shift) - 1` after `<< (64 - shift)` under 64-bit truncation.
+- `x_shift_right_words__mutmut_31` / `__mutmut_32`: negative wraparound read of
+  `words[-1]` is masked out by the subsequent `clear_word` mask for
+  `0 < n < size`.
+- `x_concat_words__mutmut_18`: clearing `out[start_word]` with `(1 << 0) - 1`
+  when `offset == 0` is immediately overwritten by `out[start_word] = right[0]`.

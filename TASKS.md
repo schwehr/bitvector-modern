@@ -285,7 +285,7 @@ Independent of the API; can start any time.
   `check-github-workflows` (check-jsonschema) or `actionlint`, `uv-pre-commit`
   (`uv-lock`), `taplo` (TOML), `markdownlint` or keep `mdformat` only. Remove
   hooks that duplicate ruff.
-- [ ] P4-11 Mutation testing: add `mutmut` (or `cosmic-ray`) with a recorded
+- [x] P4-11 Mutation testing: add `mutmut` (or `cosmic-ray`) with a recorded
   baseline score and a non-regressing CI gate (issue #211). [I10]
 
 ### CI

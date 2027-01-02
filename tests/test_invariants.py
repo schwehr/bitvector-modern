@@ -2,6 +2,7 @@
 
 import copy
 import pickle
+from typing import Literal
 
 import hypothesis.strategies as st
 import pytest
@@ -9,7 +10,14 @@ from hypothesis import given, settings
 from hypothesis.stateful import RuleBasedStateMachine, invariant, rule
 
 from BitVector import BitVector
-from BitVector._kernels import WORD_BITS, WORD_MASK, gf2_mul_int, words_needed
+from BitVector._kernels import (
+    WORD_BITS,
+    WORD_MASK,
+    bitwise_binary_words,
+    gf2_mul_int,
+    identity_word,
+    words_needed,
+)
 
 _BITSTRINGS = st.text(alphabet="01", max_size=200)
 _SHIFTS = st.integers(min_value=0, max_value=140)
@@ -330,11 +338,20 @@ def test_gf_divide_by_modulus_edge_cases() -> None:
     assert str(q3) == ""
     assert str(r3) == ""
 
-    with pytest.raises(ZeroDivisionError, match="cannot be zero"):
+    with pytest.raises(ZeroDivisionError, match=r"^Modulus polynomial cannot be zero$"):
         BitVector.from_bitstring("101").gf_divide_by_modulus(
             BitVector.from_bitstring("0"),
             0,
         )
+
+
+@pytest.mark.parametrize("op", ["and", "or", "xor"])
+def test_bitwise_binary_words_requires_equal_length(
+    op: Literal["and", "or", "xor"],
+) -> None:
+    """Verifies bitwise_binary_words enforces strict equal-length word buffers."""
+    with pytest.raises(ValueError, match=r"argument 2 is shorter|argument 2 is longer"):
+        bitwise_binary_words([1, 2], [1], 64, op, identity_word)
 
 
 @given(
